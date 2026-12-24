@@ -1,0 +1,24 @@
+# DeskMind AI — one-page implementation plan
+
+Status: proposed for review before coding. The current workspace contains a Next.js starter, installed integration dependencies, and a SQL snippet enabling pgvector; the requested product features are not implemented yet. External services and staging have not been verified.
+
+## Screens
+Landing and pricing; email/password signup and login, Google sign-in and password reset; dashboard with usage and install instructions; knowledge base with upload/import status and deletion; agent settings with name, welcome message, tone, colour, logo, custom instructions and model selection; searchable conversations and transcript details; leads with CSV export; billing with Free/Starter/Pro, checkout, cancellation and payment status; restricted admin user/plan/usage/chat overview; responsive embedded widget and dental demo page. Design desktop/mobile screens in Figma before implementation.
+
+## Database and access
+Use Supabase Auth plus `profiles`, `workspaces`, `workspace_members`, `agents`, `documents`, `document_chunks` (text, source reference, embedding), `ingestion_jobs`, `conversations`, `messages`, `leads`, `plans`, `subscriptions`, `usage_months`, `webhook_events`, and `automation_outbox`. Every business record belongs to a workspace. Apply row-level security and private Storage policies; restrict admin access through server-validated roles. Store provider secrets only on the server. The public widget identifier grants access only to the public chat flow, never workspace records.
+
+## Knowledge base and RAG
+Validate PDF/DOCX/TXT uploads and public website URLs, impose size/time limits, and block URL imports targeting private networks. Store original files privately; process ingestion jobs with retryable status. Extract text, split into overlapping chunks, embed using one consistent embedding model, and persist vectors with source metadata. At chat time: validate the request, apply shared rate limits, atomically reserve monthly message allowance, embed the question, search only that agent's workspace chunks, and send relevant excerpts plus conversation context to the selected OpenAI, Claude or Gemini adapter. Treat documents as data and apply grounding instructions independently of custom instructions. Return source references; if evidence is insufficient, acknowledge that and offer contact capture. Always offer a relevant question or next step without closing the conversation. Validate grounding through a dental question set; prompting alone cannot guarantee accuracy.
+
+## Widget, leads, automation and billing
+Serve a single script tag that mounts an isolated, mobile-friendly chat iframe. Use scoped visitor sessions, bounded input, abuse controls and configurable allowed domains. Offer a validated name/email/phone form with consent; save leads and conversation history, with escaped CSV exports. Dispatch signed, retryable n8n events: signup → Google Sheets + Slack; lead → Slack + email; payment failure → Slack. Use Stripe test-mode Checkout and customer billing management, signature-verified and idempotent webhooks to update subscriptions, payment-success email, and explicit failed-payment/cancellation handling. Enforce message and document quotas server-side; expose an upgrade state when exceeded. Proposed monthly limits for review: Free 100 messages/5 documents, Starter 2,000/50, Pro 10,000/200; prices remain to be agreed. Track document imports per month as well as retained documents so deletion cannot bypass quotas.
+
+## Delivery and acceptance
+1. Review this plan and Figma screens; establish a dedicated project Git repository, project README, Supabase environments and staging hosting.
+2. Build authentication/dashboard, ingestion/RAG, agent settings/widget, then leads/history/export.
+3. Configure VPS n8n workflows, Stripe test billing/quotas and admin access.
+4. Verify tenant isolation, unsupported questions, empty knowledge base, long inputs, prompt injection, quota concurrency, failed/duplicate payments, CSV export, and widget rendering on mobile, plain HTML and an actual WordPress page.
+5. Seed a fictional dental clinic with six documents (services, prices, hours, FAQ, insurance, booking policy), sample chats/leads and a restricted client demo login. Deploy to the requested staging domain after access is configured; record a 2–3 minute walkthrough and add the link, demo credentials and video to the portfolio sheet's AI row.
+
+External delivery needs: Figma/design access, Supabase and Google OAuth configuration, model API access, Stripe test configuration, VPS/n8n and notification destinations, deployment/DNS access, a WordPress demo target, and portfolio sheet access. Keep credentials out of Git and public demo content. Existing environment values will be checked by presence only when implementation requires them.

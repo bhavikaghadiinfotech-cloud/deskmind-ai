@@ -1,0 +1,22 @@
+import { createClient } from '@supabase/supabase-js';
+import OpenAI from 'openai';
+import { GoogleGenAI } from '@google/genai';
+import fs from 'node:fs/promises';
+const useGemini=(process.env.EMBEDDING_PROVIDER||(process.env.OPENAI_API_KEY?'openai':'gemini')).toLowerCase()==='gemini';
+const required=['NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY',useGemini?'GEMINI_API_KEY':'OPENAI_API_KEY','DEMO_EMAIL','DEMO_PASSWORD'];
+for(const key of required)if(!process.env[key])throw new Error(`Set ${key} before seeding.`);
+if(process.env.DEMO_PASSWORD.length<12)throw new Error('Use a demo password of at least 12 characters.');
+const db=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}});
+async function embedOne(text){if(useGemini){const r=await new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY}).models.embedContent({model:process.env.GEMINI_EMBEDDING_MODEL||'gemini-embedding-001',contents:[text],config:{outputDimensionality:1536}});return r.embeddings[0].values;}return (await new OpenAI({apiKey:process.env.OPENAI_API_KEY}).embeddings.create({model:'text-embedding-3-small',input:text,dimensions:1536})).data[0].embedding;}
+function check(error){if(error)throw new Error(error.message);}
+const {data:existing,error:lookupError}=await db.from('profiles').select('id').eq('email',process.env.DEMO_EMAIL).maybeSingle();check(lookupError);
+if(existing)throw new Error('Demo user already exists. Seed is deliberately non-destructive; choose a new demo email.');
+const {data:user,error}=await db.auth.admin.createUser({email:process.env.DEMO_EMAIL,password:process.env.DEMO_PASSWORD,email_confirm:true,user_metadata:{business_name:'Bright Smile Dental'}});check(error);
+const {data:member,error:memberError}=await db.from('workspace_members').select('workspace_id').eq('user_id',user.user.id).single();check(memberError);const workspace=member.workspace_id;
+check((await db.from('workspaces').update({plan:'starter'}).eq('id',workspace)).error);
+const {data:agent,error:agentError}=await db.from('agents').update({name:'Smile Assistant',welcome:'Hi there! Welcome to Bright Smile Dental. How can I help you today?',instructions:'Be concise. Offer to help request an appointment. This is a fictional dental clinic.'}).eq('workspace_id',workspace).select('id').single();check(agentError);
+const files=(await fs.readdir(new URL('../demo-documents/',import.meta.url))).filter(f=>f.endsWith('.txt'));
+for(const name of files){const text=await fs.readFile(new URL('../demo-documents/'+name,import.meta.url),'utf8');const id=crypto.randomUUID();const path=`${workspace}/${id}.txt`;check((await db.storage.from('knowledge').upload(path,Buffer.from(text),{contentType:'text/plain'})).error);check((await db.from('documents').insert({id,workspace_id:workspace,name,storage_path:path,status:'ready',chunk_count:1})).error);const vector=await embedOne(text);check((await db.from('document_chunks').insert({workspace_id:workspace,document_id:id,content:text,embedding:JSON.stringify(vector)})).error);}
+for(const [title,question,response,name,email] of [['Whitening options','How much is teeth whitening?','Teeth whitening starts at $250. Would you like to request a consultation?','Alex Morgan','alex@example.com'],['Saturday appointment','Are you open Saturday?','We are open Saturday from 9am to 1pm. Would you like help requesting an appointment?','Jamie Taylor','jamie@example.com'],['Insurance coverage','Do you accept SmileCare?','We accept SmileCare. Confirm your coverage with your insurer. Would you like to leave your details?','','']]){const {data:chat,error}=await db.from('conversations').insert({workspace_id:workspace,agent_id:agent.id,title}).select('id').single();check(error);check((await db.from('messages').insert([{workspace_id:workspace,conversation_id:chat.id,role:'user',content:question},{workspace_id:workspace,conversation_id:chat.id,role:'assistant',content:response,created_at:new Date(Date.now()+1).toISOString()}])).error);if(name)check((await db.from('leads').insert({workspace_id:workspace,conversation_id:chat.id,name,email})).error);}
+check((await db.from('usage_months').upsert({workspace_id:workspace,month:new Date().toISOString().slice(0,7)+'-01',messages:3,documents:files.length})).error);
+console.log('Dental demo seeded. Use DEMO_EMAIL and DEMO_PASSWORD from your private environment to sign in.');
