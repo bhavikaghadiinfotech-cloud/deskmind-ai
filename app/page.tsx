@@ -246,7 +246,9 @@ export default function Home() {
 
         {/* Pricing Section */}
         <section id="pricing" className="landing-section">
-          <div className="eyebrow">ROOM TO GROW</div>
+          <div className="eyebrow">
+            ROOM TO GROW
+          </div>
 
           <h2>Start small. Make more possible.</h2>
 
@@ -324,7 +326,7 @@ export default function Home() {
         </span>
 
         <span className="footer-copyright">
-          © {new Date().getFullYear()}{' '}
+          &copy; 2026{' '}
           <a
             href="https://www.aghadiinfotech.com/"
             target="_blank"
